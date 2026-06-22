@@ -188,7 +188,19 @@ class TestDevRewriteOutput:
         """Test DevRewriteOutput serialization."""
         output = DevRewriteOutput(new_developer_message="Test rewrite")
         data = output.model_dump()
-        assert data == {"new_developer_message": "Test rewrite"}
+        assert data == {"new_developer_message": "Test rewrite", "changes": []}
+
+    def test_dev_rewrite_output_with_changes(self):
+        """DevRewriteOutput carries per-change explanations when provided."""
+        output = DevRewriteOutput(
+            new_developer_message="Test rewrite",
+            changes=["Removed conflicting plain-text instruction"],
+        )
+        data = output.model_dump()
+        assert data == {
+            "new_developer_message": "Test rewrite",
+            "changes": ["Removed conflicting plain-text instruction"],
+        }
 
 
 class TestMessagesOutput:

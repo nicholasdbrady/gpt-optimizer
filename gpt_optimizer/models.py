@@ -63,9 +63,14 @@ class FewShotIssues(Issues):
 
 
 class DevRewriteOutput(BaseModel):
-    """Rewriter returns the cleaned-up developer prompt."""
+    """Rewriter returns the cleaned-up developer prompt.
+
+    `changes` carries one short, concrete bullet per edit so the optimizer can
+    explain *what changed and why* rather than emitting a single opaque comment.
+    """
 
     new_developer_message: str
+    changes: List[str] = Field(default_factory=list)
 
 
 class MessagesOutput(BaseModel):
