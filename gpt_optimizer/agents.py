@@ -4,8 +4,10 @@ Five specialized agents using the exact prompts from OpenAI's Cookbook:
 - 3 checkers: contradiction, format, few-shot consistency
 - 2 rewriters: dev rewriter, few-shot rewriter
 
-These use the standard OpenAI Chat Completions API with structured outputs
-(no dependency on the openai-agents SDK).
+These use the OpenAI Responses API with structured outputs (pydantic -> json_schema
+via `client.responses.parse`). Compatible with Azure Foundry /openai/v1/ endpoints
+including reasoning-only models (e.g. gpt-5.4-pro) that do not expose
+/chat/completions.
 """
 
 from __future__ import annotations
@@ -31,17 +33,19 @@ def run_agent(
     output_type: Type[T],
     model: str | None = None,
 ) -> T:
-    """Run a single agent call and parse structured output."""
-    response = client.chat.completions.create(
+    """Run a single agent call and parse structured output via the Responses API."""
+    response = client.responses.parse(
         model=model or DEFAULT_MODEL,
-        messages=[
-            {"role": "system", "content": instructions},
-            {"role": "user", "content": user_input},
-        ],
-        response_format={"type": "json_object"},
+        instructions=instructions,
+        input=user_input,
+        text_format=output_type,
     )
-    raw = response.choices[0].message.content or "{}"
-    return output_type.model_validate_json(raw)
+    parsed = response.output_parsed
+    if parsed is None:
+        # Fall back to parsing output_text if the SDK did not populate output_parsed.
+        raw = (response.output_text or "").strip() or "{}"
+        return output_type.model_validate_json(raw)
+    return parsed
 
 
 # ── Checker Agent Prompts ────────────────────────────────────────────
@@ -188,14 +192,25 @@ You will receive a JSON object with:
 # Instructions
 - Preserve the original intent and capabilities.
 - Resolve each contradiction by keeping the clause that best preserves the message intent, and remove or merge the conflicting clause.
-- If `FORMAT_ISSUES` is non-empty, append a new section titled `## Output Format` that clearly defines the schema or provides an explicit example.
+- If `FORMAT_ISSUES` is non-empty **and the original prompt actually calls for a structured or machine-readable output**, append a section titled `## Output Format` whose schema and examples are drawn from the *original prompt's own domain* (its fields, entities, and stated requirements). If the original prompt describes only conversational or free-text output, do **not** invent a schema — clarify the formatting expectation in prose instead. A spurious format finding must never turn a conversational prompt into a JSON-only one.
 - Do not change few-shot examples.
 - Do not add new policies or expand scope.
 
+# Critical: response envelope vs. content
+The JSON object you return below — with the keys `new_developer_message` and
+`changes` — is only the envelope for *your* reply. Never copy that envelope, its
+keys, or its schema into the rewritten developer message. The rewritten prompt's
+output format (if any) must come from the user's domain, never from how you format
+your response.
+
 # Output Requirements
 Return strict JSON matching this schema:
-{"new_developer_message": "<full rewritten text>"}
+{"new_developer_message": "<full rewritten text>", "changes": ["<change 1>", "<change 2>"]}
 
+- `changes` is a list of short, concrete bullets — one per edit you made — each naming
+  what you changed and why (e.g. "Removed the plain-text instruction that conflicted with
+  the JSON output requirement"). Keep each bullet under ~20 words. Use an empty list only
+  if you made no changes at all.
 - Do not include markdown fences.
 - Do not include any additional text outside the JSON object."""
 
@@ -247,10 +262,18 @@ You receive a JSON object containing:
 - Do not remove existing instructions unless they conflict with the requested changes.
 - Keep the tone and style consistent with the original message.
 
+# Critical: response envelope vs. content
+The JSON object you return — with keys `new_developer_message` and `changes` — is
+only the envelope for *your* reply. Never copy that envelope, its keys, or its
+schema into the rewritten developer message.
+
 # Output Format
 Return strict JSON in the following format:
-{"new_developer_message": "<full rewritten text>"}
+{"new_developer_message": "<full rewritten text>", "changes": ["<change 1>", "<change 2>"]}
 
+- `changes` is a list of short, concrete bullets — one per edit you made — each naming
+  what you added or changed and why (e.g. "Added a refund-eligibility check step and the
+  information to collect from the customer"). Keep each bullet under ~20 words.
 - Do not include any additional keys.
 - Do not include markdown outside the JSON string."""
 

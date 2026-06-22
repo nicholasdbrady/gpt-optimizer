@@ -86,8 +86,14 @@ def optimize_prompt(
     # Handle custom requested_changes
     if requested_changes:
         result = rewrite_custom(client, developer_message, requested_changes, agent_model)
+        change_comments = [Comment(kind="explanation", reason=c) for c in result.changes]
+        if not change_comments:
+            change_comments = [Comment(
+                kind="explanation",
+                reason=f"Applied requested changes: {requested_changes}",
+            )]
         return OptimizeResponse(
-            comments=[Comment(kind="explanation", reason=f"Applied requested changes: {requested_changes}")],
+            comments=change_comments,
             new_developer_message=result.new_developer_message,
             new_messages=_normalize_messages(messages) if messages else [],
             operation_mode="custom",
@@ -131,10 +137,13 @@ def _run_preset_check(
             client, developer_message, issues, Issues.no_issues(), model
         )
         new_dev_message = rewrite.new_developer_message
-        comments.append(Comment(
-            kind="explanation",
-            reason=f"Rewrote prompt to resolve {len(issues.issues)} issue(s).",
-        ))
+        if rewrite.changes:
+            comments.extend(Comment(kind="explanation", reason=c) for c in rewrite.changes)
+        else:
+            comments.append(Comment(
+                kind="explanation",
+                reason=f"Rewrote prompt to resolve {len(issues.issues)} issue(s).",
+            ))
 
     issue_count = len(issues.issues)
     return OptimizeResponse(
@@ -190,10 +199,13 @@ def _run_full_optimize(
     if cd_issues.has_issues or fi_issues.has_issues:
         rewrite = rewrite_dev_prompt(client, developer_message, cd_issues, fi_issues, model)
         final_prompt = rewrite.new_developer_message
-        comments.append(Comment(
-            kind="explanation",
-            reason="Rewrote developer prompt to resolve detected issues.",
-        ))
+        if rewrite.changes:
+            comments.extend(Comment(kind="explanation", reason=c) for c in rewrite.changes)
+        else:
+            comments.append(Comment(
+                kind="explanation",
+                reason="Rewrote developer prompt to resolve detected issues.",
+            ))
 
     final_messages = messages
     if fs_issues.has_issues:
@@ -213,10 +225,15 @@ def _run_full_optimize(
         if cd2.has_issues or fi2.has_issues:
             rewrite2 = rewrite_dev_prompt(client, final_prompt, cd2, fi2, model)
             final_prompt = rewrite2.new_developer_message
-            comments.append(Comment(
-                kind="explanation",
-                reason="Pro mode: applied second optimization pass.",
-            ))
+            if rewrite2.changes:
+                comments.extend(
+                    Comment(kind="explanation", reason=f"Pro mode: {c}") for c in rewrite2.changes
+                )
+            else:
+                comments.append(Comment(
+                    kind="explanation",
+                    reason="Pro mode: applied second optimization pass.",
+                ))
 
     total_issues = len(cd_issues.issues) + len(fi_issues.issues) + len(fs_issues.issues)
     has_changes = final_prompt != developer_message or final_messages is not messages
