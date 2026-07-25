@@ -18,6 +18,7 @@ from gpt_optimizer.models import (
     FewShotIssues,
     Issues,
     MessagesOutput,
+    OptimizerMode,
     Role,
 )
 from gpt_optimizer.optimizer import optimize_prompt
@@ -78,7 +79,7 @@ def _mock_run_agent(example: dict):
     # Track which checker has been called to return in order
     call_counter = {"issues": 0}
 
-    def _side_effect(_client, _instructions, _user_input, output_type, _model=None):
+    def _side_effect(_runtime, _instructions, _user_input, output_type):
         if output_type is Issues:
             idx = call_counter["issues"]
             call_counter["issues"] += 1
@@ -110,7 +111,7 @@ def test_golden_example(example: dict):
         response = optimize_prompt(
             developer_message=example["input"]["developer_message"],
             messages=messages,
-            api_key="test-key",
+            mode=OptimizerMode.instant,
         )
 
     comment_text = " ".join(c.reason for c in response.comments)

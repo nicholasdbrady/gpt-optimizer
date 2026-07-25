@@ -13,6 +13,10 @@ from gpt_optimizer.models import (
     Comment,
     OptimizerMode,
     PresetCheck,
+    CanonicalMode,
+    EvaluationCase,
+    EvaluationMetadata,
+    ModeSelection,
 )
 
 
@@ -311,10 +315,10 @@ class TestOptimizeRequest:
         assert len(request.messages) == 1
         assert request.messages[0].role == Role.user
         assert request.messages[0].content == ""
-        assert request.model_name == "gpt-5.4"
+        assert request.model_name == "gpt-5.6-sol"
         assert request.optimizer_mode == OptimizerMode.default
         assert request.tools == []
-        assert request.optimizing_for == "gpt-5.4"
+        assert request.optimizing_for == "gpt-5.6-sol"
         assert request.preset_check is None
         assert request.requested_changes is None
 
@@ -407,6 +411,8 @@ class TestOptimizeResponse:
         assert response.operation_mode == "full_optimize"
         assert response.preset_check is None
         assert response.summary == ""
+        assert response.mode_selection is None
+        assert response.evaluation is None
 
     def test_optimize_response_with_comments(self):
         """Test OptimizeResponse with comments."""
@@ -487,3 +493,25 @@ class TestOptimizeResponse:
         json_str = response.model_dump_json()
         assert '"new_developer_message":"Test"' in json_str or '"new_developer_message": "Test"' in json_str
         assert '"issues_found":true' in json_str or '"issues_found": true' in json_str
+
+    def test_additive_mode_and_evaluation_metadata(self):
+        case = EvaluationCase(input="hello", criteria=["Be correct"])
+        response = OptimizeResponse(
+            new_developer_message="Test",
+            mode_selection=ModeSelection(
+                requested_mode=OptimizerMode.pro,
+                selected_mode=CanonicalMode.advanced,
+                explicit=True,
+                confidence=1,
+                reason="Explicit selection",
+            ),
+            evaluation=EvaluationMetadata(
+                cases=[case],
+                cycle_count=1,
+                selected_candidate="candidate-1",
+                stop_reason="Confirmed",
+            ),
+        )
+        data = response.model_dump(mode="json")
+        assert data["mode_selection"]["selected_mode"] == "Advanced"
+        assert data["evaluation"]["cases"][0]["criteria"] == ["Be correct"]

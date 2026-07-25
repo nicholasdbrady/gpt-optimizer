@@ -1,157 +1,241 @@
-"""CLI entry point for gpt-optimizer.
+"""Command-line interface for the GitHub Copilot prompt optimizer."""
 
-Usage:
-    python -m gpt_optimizer "Your prompt here"
-    python -m gpt_optimizer --mode pro "Your prompt"
-    python -m gpt_optimizer --check conflicts "Your prompt"
-    python -m gpt_optimizer --changes "Add error handling" "Your prompt"
-"""
+from __future__ import annotations
 
 import argparse
 import json
-import sys
+from pathlib import Path
 
-from .models import ChatMessage, OptimizerMode, PresetCheck, Role
-from .optimizer import optimize_prompt
+from pydantic import TypeAdapter, ValidationError
+
+from .config import ConfigurationError
+from .models import (
+    ChatMessage,
+    EvaluationCase,
+    OptimizerMode,
+    PresetCheck,
+    Role,
+)
+from .optimizer import LowConfidenceRoutingError, optimize_prompt
+from .runtime import CopilotRuntimeError
 
 
 def _parse_messages(raw_json: str, source: str) -> list[ChatMessage]:
-    """Parse a JSON array of {role, content} few-shot example turns.
-
-    Few-shot examples are what let the optimizer's consistency checker spot a
-    mismatch between the prompt's rules and the example replies (and rewrite the
-    examples to comply), so we accept them as structured turns rather than letting
-    them get mashed into the developer message.
-    """
     try:
         data = json.loads(raw_json)
     except json.JSONDecodeError as exc:
         raise SystemExit(
-            f"Error: --{source} must be a JSON array of {{\"role\", \"content\"}} objects. {exc}"
+            f'Error: --{source} must be a JSON array of {{"role", "content"}} '
+            f"objects. {exc}"
         )
     if not isinstance(data, list):
-        raise SystemExit(f"Error: --{source} must be a JSON array, got {type(data).__name__}.")
+        raise SystemExit(
+            f"Error: --{source} must be a JSON array, got "
+            f"{type(data).__name__}."
+        )
     messages: list[ChatMessage] = []
-    for i, item in enumerate(data):
-        if not isinstance(item, dict) or "role" not in item or "content" not in item:
+    for index, item in enumerate(data):
+        if (
+            not isinstance(item, dict)
+            or "role" not in item
+            or "content" not in item
+        ):
             raise SystemExit(
-                f"Error: --{source}[{i}] must be an object with 'role' and 'content' keys."
+                f"Error: --{source}[{index}] must contain 'role' and 'content'."
             )
         role = str(item["role"]).lower()
         if role not in (Role.user.value, Role.assistant.value):
             raise SystemExit(
-                f"Error: --{source}[{i}] role must be 'user' or 'assistant', got '{item['role']}'."
+                f"Error: --{source}[{index}] role must be 'user' or "
+                f"'assistant', got '{item['role']}'."
             )
-        messages.append(ChatMessage(role=Role(role), content=str(item["content"])))
+        messages.append(
+            ChatMessage(role=Role(role), content=str(item["content"]))
+        )
     return messages
 
 
-def main():
+def _parse_evals(raw_json: str, source: str) -> list[EvaluationCase]:
+    try:
+        data = json.loads(raw_json)
+    except json.JSONDecodeError as exc:
+        raise SystemExit(
+            f"Error: --{source} must be a JSON array of evaluation cases. {exc}"
+        )
+    try:
+        return TypeAdapter(list[EvaluationCase]).validate_python(data)
+    except ValidationError as exc:
+        raise SystemExit(
+            f"Error: --{source} evaluation cases are invalid: {exc}"
+        )
+
+
+def _read(path: str, flag: str) -> str:
+    try:
+        return Path(path).read_text(encoding="utf-8")
+    except OSError as exc:
+        raise SystemExit(f"Error: could not read --{flag}: {exc}")
+
+
+def main() -> None:
     parser = argparse.ArgumentParser(
         prog="gpt-optimizer",
-        description="Optimize prompts using OpenAI's multi-agent approach",
+        description="Optimize prompts with tool-disabled GitHub Copilot agents",
     )
-    parser.add_argument("prompt", help="The developer/system prompt to optimize")
+    parser.add_argument("prompt", help="Developer/system prompt to optimize")
     parser.add_argument(
         "--mode",
-        choices=["instant", "default", "pro"],
-        default="default",
-        help="Optimization depth (default: default)",
+        choices=[mode.value for mode in OptimizerMode],
+        default=OptimizerMode.default.value,
+        help="instant=Simple, default=semantic routing, pro=Advanced",
     )
     parser.add_argument(
         "--check",
         choices=["conflicts", "ambiguity", "output_format"],
-        help="Run a targeted check only",
+        help="Run one focused Simple check",
     )
     parser.add_argument(
-        "--changes",
-        help="Free-text custom optimization instruction",
+        "--changes", help="Free-text custom optimization instruction"
     )
     parser.add_argument(
         "--messages",
+        help='Few-shot turns as JSON [{"role":"user|assistant","content":"..."}]',
+    )
+    parser.add_argument(
+        "--messages-file", help="File containing few-shot turns JSON"
+    )
+    parser.add_argument(
+        "--evals",
         help=(
-            "Few-shot example turns as a JSON array of {\"role\", \"content\"} objects "
-            "(roles: user/assistant). Pass these whenever the prompt ships with examples "
-            "so the optimizer can check and rewrite them for consistency."
+            "Evaluation cases as JSON: "
+            '[{"input":...,"criteria":["..."],"reference_output":...}]'
         ),
     )
     parser.add_argument(
-        "--messages-file",
-        help="Path to a file containing the few-shot example turns JSON (alternative to --messages).",
+        "--evals-file", help="File containing evaluation cases JSON"
     )
     parser.add_argument(
         "--model",
         default=None,
-        help="Override the agent model (default: gpt-5.4)",
+        help="Execution model override (default: gpt-5.6-sol)",
     )
     parser.add_argument(
         "--target",
-        default="gpt-5.4",
-        help="Target model to optimize for (default: gpt-5.4)",
+        default=None,
+        help="Target model override (default: gpt-5.6-sol)",
+    )
+    parser.add_argument(
+        "--reasoning-effort",
+        default=None,
+        help="Reasoning effort override (default: high)",
+    )
+    parser.add_argument(
+        "--context-tier",
+        choices=["default", "long_context"],
+        default=None,
+        help="Context tier override (default: long_context)",
+    )
+    parser.add_argument(
+        "--timeout",
+        type=float,
+        default=None,
+        help="Per-agent timeout in seconds (default: 120)",
     )
     parser.add_argument(
         "--json",
         action="store_true",
         dest="output_json",
-        help="Output raw JSON instead of formatted text",
+        help="Output raw JSON",
     )
-
     args = parser.parse_args()
 
-    messages: list[ChatMessage] = []
     if args.messages and args.messages_file:
-        raise SystemExit("Error: pass only one of --messages or --messages-file, not both.")
+        raise SystemExit(
+            "Error: pass only one of --messages or --messages-file."
+        )
+    if args.evals and args.evals_file:
+        raise SystemExit("Error: pass only one of --evals or --evals-file.")
+
+    messages: list[ChatMessage] = []
     if args.messages_file:
-        try:
-            raw = open(args.messages_file, encoding="utf-8").read()
-        except OSError as exc:
-            raise SystemExit(f"Error: could not read --messages-file: {exc}")
-        messages = _parse_messages(raw, "messages-file")
+        messages = _parse_messages(
+            _read(args.messages_file, "messages-file"), "messages-file"
+        )
     elif args.messages:
         messages = _parse_messages(args.messages, "messages")
+
+    cases: list[EvaluationCase] = []
+    if args.evals_file:
+        cases = _parse_evals(
+            _read(args.evals_file, "evals-file"), "evals-file"
+        )
+    elif args.evals:
+        cases = _parse_evals(args.evals, "evals")
 
     preset_map = {
         "conflicts": PresetCheck.conflicting_instructions,
         "ambiguity": PresetCheck.ambiguity,
         "output_format": PresetCheck.output_format,
     }
-
-    result = optimize_prompt(
-        developer_message=args.prompt,
-        messages=messages or None,
-        mode=OptimizerMode(args.mode),
-        preset_check=preset_map.get(args.check) if args.check else None,
-        requested_changes=args.changes,
-        model=args.model,
-        target_model=args.target,
-    )
+    try:
+        result = optimize_prompt(
+            developer_message=args.prompt,
+            messages=messages or None,
+            mode=OptimizerMode(args.mode),
+            preset_check=preset_map.get(args.check) if args.check else None,
+            requested_changes=args.changes,
+            model=args.model,
+            target_model=args.target,
+            evaluation_cases=cases or None,
+            reasoning_effort=args.reasoning_effort,
+            context_tier=args.context_tier,
+            timeout=args.timeout,
+        )
+    except (
+        LowConfidenceRoutingError,
+        CopilotRuntimeError,
+        ConfigurationError,
+    ) as exc:
+        raise SystemExit(f"Error: {exc}")
 
     if args.output_json:
-        print(json.dumps(result.model_dump(), indent=2))
-    else:
-        print(f"\n{'─' * 60}")
-        print(f"  {result.summary}")
-        print(f"{'─' * 60}\n")
+        print(json.dumps(result.model_dump(mode="json"), indent=2))
+        return
 
-        if result.comments:
-            print("Changes:")
-            for c in result.comments:
-                icon = "⚠️" if c.kind == "finding" else "✏️"
-                print(f"  {icon}  {c.reason}")
-            print()
-
-        print("Optimized prompt:")
-        print(f"{'─' * 40}")
-        print(result.new_developer_message)
-        print(f"{'─' * 40}\n")
-
-        if result.new_messages:
-            print("Optimized few-shot examples:")
-            print(f"{'─' * 40}")
-            for m in result.new_messages:
-                role = m.role.value if hasattr(m.role, "value") else m.role
-                print(f"[{role}] {m.content}")
-            print(f"{'─' * 40}\n")
+    print(f"\n{'─' * 60}\n  {result.summary}\n{'─' * 60}")
+    if result.mode_selection:
+        selection = result.mode_selection
+        print(
+            f"Mode: {selection.selected_mode.value} "
+            f"(confidence {selection.confidence:.2f})"
+        )
+        print(f"Reason: {selection.reason}")
+        if selection.provisional:
+            print("Evidence: provisional synthetic evaluation cases")
+        if selection.managed_backend_recommended:
+            print(
+                "Recommendation: consider an explicitly approved "
+                "/copilot-goal handoff for high-assurance work"
+            )
+    if result.comments:
+        print("\nFindings and changes:")
+        for comment in result.comments:
+            print(f"  - {comment.reason}")
+    print(f"\nOptimized prompt:\n{'─' * 40}")
+    print(result.new_developer_message)
+    print("─" * 40)
+    if result.evaluation:
+        evidence = result.evaluation
+        print(
+            f"\nEvaluation: {evidence.cycle_count} cycle(s), selected "
+            f"{evidence.selected_candidate}"
+        )
+        print(f"Case source: {evidence.case_source}")
+        print(f"Stop reason: {evidence.stop_reason}")
+    if result.new_messages:
+        print("\nOptimized few-shot examples:")
+        for message in result.new_messages:
+            print(f"[{message.role.value}] {message.content}")
 
 
 if __name__ == "__main__":
