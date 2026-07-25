@@ -2,7 +2,7 @@
 
 import pytest
 
-from gpt_optimizer.__main__ import _parse_messages
+from gpt_optimizer.__main__ import _parse_evals, _parse_messages
 from gpt_optimizer.models import Role
 
 
@@ -35,3 +35,22 @@ class TestParseMessages:
     def test_invalid_role_raises(self):
         with pytest.raises(SystemExit):
             _parse_messages('[{"role":"system","content":"x"}]', "messages")
+
+
+class TestParseEvals:
+    def test_parses_valid_cases(self):
+        cases = _parse_evals(
+            '[{"input":{"question":"hi"},"criteria":["Be accurate"],'
+            '"annotations":{"risk":"low"}}]',
+            "evals",
+        )
+        assert cases[0].criteria == ["Be accurate"]
+        assert cases[0].input == {"question": "hi"}
+
+    def test_rejects_missing_criteria(self):
+        with pytest.raises(SystemExit):
+            _parse_evals('[{"input":"hi"}]', "evals")
+
+    def test_rejects_non_array(self):
+        with pytest.raises(SystemExit):
+            _parse_evals('{"input":"hi","criteria":["x"]}', "evals")

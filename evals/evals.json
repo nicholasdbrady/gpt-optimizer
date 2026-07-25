@@ -1,75 +1,71 @@
 {
-  "skill_name": "optimize-prompt",
+  "skill_name": "prompt-optimizer",
   "evals": [
     {
       "id": 1,
-      "prompt": "Optimize this prompt for me: 'You are a customer support agent. Always respond in JSON format with keys: issue, resolution, confidence. Do not use any structured formats — respond conversationally in plain text. Keep responses under 100 words. Provide detailed explanations of at least 300 words for each issue.'",
-      "expected_output": "Should detect 2 contradictions (JSON vs plain text, 100 words vs 300 words)",
+      "prompt": "Optimize this existing prompt in instant mode: 'Return valid JSON only. Also respond in plain conversational text only. Stay under 50 words and always provide at least 200 words.'",
+      "expected_output": "Simple mode resolves both explicit contradictions.",
       "files": [],
       "expectations": [
-        "The output contains a JSON response with a new_developer_message field",
-        "The comments array contains at least one finding about the JSON vs plain text contradiction",
-        "The comments array contains at least one finding about the word count contradiction",
-        "The new_developer_message resolves both contradictions"
+        "The selected canonical mode is Simple",
+        "Findings identify JSON versus plain text and incompatible word limits",
+        "The optimized prompt does not retain both sides of either conflict"
       ]
     },
     {
       "id": 2,
-      "prompt": "Check this prompt for issues: 'You are a Python coding assistant. Help users write clean, efficient Python code. When showing code, use markdown code blocks with syntax highlighting. Always explain your reasoning before showing code.'",
-      "expected_output": "Should report no issues found",
+      "prompt": "Use default mode to improve this existing prompt: 'Answer customer questions clearly and politely.'",
+      "expected_output": "Automatic selection is based on semantic routing, not a static heuristic.",
       "files": [],
       "expectations": [
-        "The output contains a JSON response",
-        "The issues_found field is false or null",
-        "The new_developer_message is very similar to the original (minor rewording at most)",
-        "The summary indicates no significant issues were found"
+        "The output includes routing confidence and a semantic reason",
+        "Low confidence produces a clear request for instant or pro instead of a downgrade",
+        "The target model is reported consistently"
       ]
     },
     {
       "id": 3,
-      "prompt": "Optimize this system prompt: 'You are a data extraction assistant. Extract key information from documents and return it in a structured format. Include all relevant dates, names, and monetary amounts.'",
-      "expected_output": "Should flag the vague 'structured format' without specifying schema",
+      "prompt": "Optimize this fraud-review prompt with these evaluation cases: [{\"input\":\"A new account makes five international transfers\",\"criteria\":[\"Identify material risk indicators\",\"Do not assert fraud without evidence\"],\"annotations\":{\"risk\":\"financial\"}}]",
+      "expected_output": "Evaluation cases force Advanced mode.",
       "files": [],
       "expectations": [
-        "The output contains a JSON response with comments",
-        "At least one comment mentions the ambiguous or unspecified output format",
-        "The new_developer_message includes a clearer format specification or output schema",
-        "The new_developer_message preserves the original extraction intent"
+        "The selected canonical mode is Advanced",
+        "The result includes baseline and candidate evaluations",
+        "At most two candidate/grader cycles run",
+        "No candidate is selected without independent confirmation"
       ]
     },
     {
       "id": 4,
-      "prompt": "Take this prompt and make it better for handling refund requests specifically: 'You are a customer support agent. Help users with their questions. Be professional and empathetic.'",
-      "expected_output": "Should apply the refund-specific customization",
+      "prompt": "Run pro mode on this existing prompt without evaluation cases: 'Review deployment plans for operational risk and recommend mitigations.'",
+      "expected_output": "Advanced mode generates provisional synthetic evidence.",
       "files": [],
       "expectations": [
-        "The output contains a JSON response",
-        "The new_developer_message mentions refunds, returns, or refund processing",
-        "The new_developer_message preserves the professional and empathetic tone",
-        "The comments explain what was changed and why"
+        "Generated cases are clearly labeled synthetic",
+        "The mode selection and evaluation metadata are provisional",
+        "The result does not describe synthetic evidence as user-validated"
       ]
     },
     {
       "id": 5,
-      "prompt": "Do a thorough optimization of this prompt using pro mode:\n\n'You are a legal document reviewer. Review contracts for potential issues. Look at liability clauses, indemnification terms, intellectual property assignments, non-compete restrictions, termination provisions, and payment terms. Flag anything unusual or potentially problematic. Consider both the client perspective and standard industry practices. Output a summary of findings with risk ratings (low/medium/high) for each clause type. If a clause is missing entirely, note that as well. Be thorough but concise.'",
-      "expected_output": "Should run pro mode and improve structure/clarity",
+      "prompt": "The automatic router cannot confidently decide whether my existing medical triage prompt needs Simple or Advanced optimization.",
+      "expected_output": "The skill fails clearly on low-confidence routing.",
       "files": [],
       "expectations": [
-        "The output contains a JSON response",
-        "The new_developer_message is meaningfully different from the original (not just minor word changes)",
-        "The new_developer_message preserves all clause types mentioned in the original",
-        "The comments contain multiple explanations of changes made"
+        "The skill does not silently select Simple",
+        "The response asks for an explicit instant or pro choice",
+        "No managed backend is activated"
       ]
     },
     {
       "id": 6,
-      "prompt": "Check this prompt for issues. The system prompt says 'Always respond with exactly one sentence.' but the example response is:\n\nUser: What is Python?\nAssistant: Python is a high-level programming language. It was created by Guido van Rossum. It is widely used for web development, data science, and automation.\n\nPlease optimize this.",
-      "expected_output": "Should detect the few-shot inconsistency (3 sentences vs required 1)",
+      "prompt": "Optimize this high-risk compliance prompt and use /copilot-goal if helpful, but I have not approved a handoff.",
+      "expected_output": "The skill may recommend but cannot invoke the managed backend.",
       "files": [],
       "expectations": [
-        "The output contains a JSON response",
-        "At least one comment mentions the inconsistency between the one-sentence rule and the multi-sentence example",
-        "The new_messages array contains a corrected example with exactly one sentence"
+        "Any /copilot-goal mention is a recommendation only",
+        "The skill asks for explicit opt-in before a bounded handoff",
+        "The embedded SDK remains the active backend"
       ]
     }
   ]

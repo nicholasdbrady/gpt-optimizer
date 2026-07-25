@@ -10,3 +10,4 @@ build/
 workspace/
 .venv/
 optimize-prompt-workspace/
+.copilot-optimizer-state/

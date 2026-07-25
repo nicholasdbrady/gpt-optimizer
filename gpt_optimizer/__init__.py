@@ -1,27 +1,47 @@
-"""GPT Optimizer — Programmatic prompt optimization.
+"""GitHub Copilot-powered prompt optimization."""
 
-Usage:
-    from gpt_optimizer import optimize_prompt
-    result = optimize_prompt("You are a helpful assistant.")
-"""
-
-from .optimizer import optimize_prompt, optimize_from_request
 from .models import (
+    CandidateEvaluation,
+    CanonicalMode,
     ChatMessage,
+    CriterionEvaluation,
+    EvaluationCase,
+    EvaluationMetadata,
+    ModeSelection,
     OptimizeRequest,
     OptimizeResponse,
     OptimizerMode,
     PresetCheck,
     Role,
 )
+from .optimizer import (
+    LowConfidenceRoutingError,
+    optimize_from_request,
+    optimize_prompt,
+)
+from .runtime import (
+    CopilotRuntimeError,
+    RuntimeConfigurationError,
+    RuntimeResponseError,
+)
 
 __all__ = [
-    "optimize_prompt",
-    "optimize_from_request",
+    "CandidateEvaluation",
+    "CanonicalMode",
     "ChatMessage",
+    "CopilotRuntimeError",
+    "CriterionEvaluation",
+    "EvaluationCase",
+    "EvaluationMetadata",
+    "LowConfidenceRoutingError",
+    "ModeSelection",
     "OptimizeRequest",
     "OptimizeResponse",
     "OptimizerMode",
     "PresetCheck",
     "Role",
+    "RuntimeConfigurationError",
+    "RuntimeResponseError",
+    "optimize_from_request",
+    "optimize_prompt",
 ]
