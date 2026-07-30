@@ -10,3 +10,4 @@ build/
 workspace/
 .venv/
 optimize-prompt-workspace/
+prompt-optimizer-workspace/
